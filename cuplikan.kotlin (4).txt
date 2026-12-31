@@ -1,0 +1,354 @@
+            val keyframeRegex = Regex("""<keyframe\s+x="([^"]+)"\s+y="([^"]+)"\s+scaleX="([^"]+)"\s+scaleY="([^"]+)"\s+rotation="([^"]+)"\s+alpha="([^"]+)"\s*/>""")
+            
+            keyframeRegex.findAll(xml).forEach { match ->
+                keyframes.add(
+                    Keyframe(
+                        positionX = match.groupValues[1].toFloatOrNull() ?: 0.5f,
+                        positionY = match.groupValues[2].toFloatOrNull() ?: 0.5f,
+                        scaleX = match.groupValues[3].toFloatOrNull() ?: 1.0f,
+                        scaleY = match.groupValues[4].toFloatOrNull() ?: 1.0f,
+                        rotation = match.groupValues[5].toFloatOrNull() ?: 0f,
+                        alpha = match.groupValues[6].toFloatOrNull() ?: 1.0f
+                    )
+                )
+            }
+
+            if (keyframes.isEmpty()) return null
+
+            UltraMotionPreset(
+                id = id.ifEmpty { "xml_${System.currentTimeMillis()}" },
+                name = name.ifEmpty { "Imported Preset" },
+                duration = duration,
+                easingX1 = easingParts.getOrNull(0) ?: 0.25f,
+                easingY1 = easingParts.getOrNull(1) ?: 0.1f,
+                easingX2 = easingParts.getOrNull(2) ?: 0.25f,
+                easingY2 = easingParts.getOrNull(3) ?: 1.0f,
+                keyframes = keyframes,
+                description = "Custom XML Preset"
+            )
+        } catch (e: Exception) {
+            Log.e("PresetEngine", "XML parse error", e)
+            null
+        }
+    }
+
+    fun applyFromLink(link: String): UltraMotionPreset? {
+        // Simulasi fetch dari link (dalam implementasi nyata bisa pakai Retrofit/OkHttp)
+        // Untuk sekarang, kita kembalikan preset pertama sebagai contoh
+        return presetLibrary.firstOrNull()
+    }
+
+    fun applyDirect(preset: UltraMotionPreset): List<Keyframe> {
+        // Langsung apply ke CapCup tanpa draft
+        return preset.keyframes
+    }
+}
+
+// ═══════════════════════════════════════════════════════════════════
+// EXPORT TO CAPCUT (Simulasi)
+// ═══════════════════════════════════════════════════════════════════
+
+class CapCupExporter {
+    
+    fun exportStill(context: android.content.Context, bitmap: android.graphics.Bitmap): Boolean {
+        return try {
+            val OutputStream = context.contentResolver.openOutputStream(
+                context.contentResolver.insert(
+                    android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+                    android.content.ContentValues().apply {
+                        put(android.provider.MediaStore.Images.Media.DISPLAY_NAME, "ultramotion_${System.currentTimeMillis()}.png")
+                    }
+                )!!,
+                "rw"
+            )
+            bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, OutputStream)
+            OutputStream?.close()
+            true
+        } catch (e: Exception) {
+            Log.e("CapCupExporter", "Export error", e)
+            false
+        }
+    }
+
+    fun exportSequence(context: android.content.Context, frames: List<android.graphics.Bitmap>): Boolean {
+        // Export frame berurutan untuk CapCut import
+        frames.forEachIndexed { index, bitmap ->
+            exportStill(context, bitmap)
+        }
+        return true
+    }
+}
+
+// ═══════════════════════════════════════════════════════════════════
+// MAIN ACTIVITY
+// ═══════════════════════════════════════════════════════════════════
+
+class MainActivity : ComponentActivity() {
+    
+    private val presetEngine = PresetEngine()
+    private val exporter = CapCupExporter()
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContent {
+            UltraMotionAppTheme {
+                MainScreen()
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun UltraMotionAppTheme(content: @Composable () -> Unit) {
+    MaterialTheme(
+        colorScheme = darkColorScheme(
+            primary = Color(0xFF6650a4),
+            secondary = Color(0xFF7F5260)
+        ),
+        content = content
+    )
+}
+
+@Composable
+fun MainScreen() {
+    var selectedPreset by remember { mutableStateOf<UltraMotionPreset?>(null) }
+    var isPlaying by remember { mutableStateOf(false) }
+    var animationProgress by remember { mutableStateOf(0f) }
+    var inputXml by remember { mutableStateOf("") }
+    var inputLink by remember { mutableStateOf("") }
+    var importedPreset by remember { mutableStateOf<UltraMotionPreset?>(null) }
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text("UltraMotionApp", fontWeight = FontWeight.Bold) },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.primaryContainer
+                )
+            )
+        }
+    ) { paddingValues ->
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(paddingValues)
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            // Input XML
+            item {
+                OutlinedTextField(
+                    value = inputXml,
+                    onValueChange = { inputXml = it },
+                    label = { Text("Paste XML Preset") },
+                    modifier = Modifier.fillMaxWidth(),
+                    maxLines = 5
+                )
+                Button(
+                    onClick = {
+                        importedPreset = presetEngine.applyFromXml(inputXml)
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("Import dari XML")
+                }
+            }
+
+            // Input Link
+            item {
+                OutlinedTextField(
+                    value = inputLink,
+                    onValueChange = { inputLink = it },
+                    label = { Text("Paste Link Preset") },
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Button(
+                    onClick = {
+                        importedPreset = presetEngine.applyFromLink(inputLink)
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("Import dari Link")
+                }
+            }
+
+            // Preset Library
+            item {
+                Text(
+                    "Preset Library",
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(vertical = 8.dp)
+                )
+            }
+
+            items(presetLibrary) { preset ->
+                PresetCard(
+                    preset = preset,
+                    isSelected = selectedPreset?.id == preset.id,
+                    onSelect = { selectedPreset = preset }
+                )
+            }
+
+            // CapCup Canvas
+            item {
+                CapCupCanvas(
+                    preset = selectedPreset ?: importedPreset,
+                    progress = animationProgress,
+                    isPlaying = isPlaying,
+                    onTogglePlay = { isPlaying = !isPlaying },
+                    onProgressChange = { animationProgress = it }
+                )
+            }
+
+            // Export Button
+            item {
+                Button(
+                    onClick = {
+                        // Export ke galeri untuk CapCut
+                        val context = LocalContext.current
+                        // Simulasi export
+                        android.widget.Toast.makeText(
+                            context,
+                            "Preset siap untuk CapCut!",
+                            android.widget.Toast.LENGTH_LONG
+                        ).show()
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    enabled = selectedPreset != null || importedPreset != null
+                ) {
+                    Text("Export ke CapCut")
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun PresetCard(
+    preset: UltraMotionPreset,
+    isSelected: Boolean,
+    onSelect: () -> Unit
+) {
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable { onSelect() },
+        colors = CardDefaults.cardColors(
+            containerColor = if (isSelected) 
+                MaterialTheme.colorScheme.primaryContainer 
+            else 
+                MaterialTheme.colorScheme.surface
+        )
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp)
+        ) {
+            Text(
+                preset.name,
+                fontSize = 16.sp,
+                fontWeight = FontWeight.Bold
+            )
+            Text(
+                preset.description,
+                fontSize = 12.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Text(
+                "Durasi: ${preset.duration}ms",
+                fontSize = 11.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
+
+@Composable
+fun CapCupCanvas(
+    preset: UltraMotionPreset?,
+    progress: Float,
+    isPlaying: Boolean,
+    onTogglePlay: () -> Unit,
+    onProgressChange: (Float) -> Unit
+) {
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(300.dp)
+            .background(
+                Brush.linearGradient(
+                    colors = listOf(
+                        Color(0xFF1a1a2e),
+                        Color(0xFF16213e)
+                    )
+                ),
+                RoundedCornerShape(12.dp)
+            )
+    ) {
+        Box(
+            modifier = Modifier.fillMaxSize(),
+            contentAlignment = Alignment.Center
+        ) {
+            if (preset != null) {
+                val keyframeState = remember(preset, progress) {
+                    presetEngine.interpolate(preset, progress)
+                }
+                
+                val kf = keyframeState.firstOrNull()
+                
+                Box(
+                    modifier = Modifier
+                        .size(100.dp)
+                        .graphicsLayer {
+                            translationX = (kf?.positionX ?: 0.5f) * 500f - 250f
+                            translationY = (kf?.positionY ?: 0.5f) * 500f - 250f
+                            scaleX = kf?.scaleX ?: 1f
+                            scaleY = kf?.scaleY ?: 1f
+                            rotationZ = kf?.rotation ?: 0f
+                            alpha = kf?.alpha ?: 1f
+                        }
+                        .background(
+                            Brush.radialGradient(
+                                colors = listOf(
+                                    Color(0xFF667eea),
+                                    Color(0xFF764ba2)
+                                )
+                            ),
+                            RoundedCornerShape(12.dp)
+                        )
+                )
+            } else {
+                Text(
+                    "Pilih preset untuk mulai",
+                    color = Color.White
+                )
+            }
+        }
+    }
+    
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Button(
+            onClick = onTogglePlay,
+            modifier = Modifier.weight(1f)
+        ) {
+            Text(if (isPlaying) "Pause" else "Play")
+        }
+        
+        Button(
+            onClick = { onProgressChange(0f) },
+            modifier = Modifier.weight(1f)
+        ) {
+            Text("Reset")
+        }
+    }
+}
+
+// ═══════════════════════════════════════════════════════════════════
+// HELPER: Access presetEngine di Composable
+// ═══════════════════════════════════════════════════════════════════
+
+private val presetEngine = PresetEngine()
