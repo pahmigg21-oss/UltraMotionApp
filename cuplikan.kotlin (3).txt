@@ -1,0 +1,176 @@
+package com.example.ultramotion
+
+import android.os.Bundle
+import android.util.Log
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.animation.*
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlin.math.*
+
+// ═══════════════════════════════════════════════════════════════════
+// DATA MODEL
+// ═══════════════════════════════════════════════════════════════════
+
+data class UltraMotionPreset(
+    val id: String,
+    val name: String,
+    val duration: Long,
+    val easingX1: Float,
+    val easingY1: Float,
+    val easingX2: Float,
+    val easingY2: Float,
+    val keyframes: List<Keyframe>,
+    val description: String
+)
+
+data class Keyframe(
+    val positionX: Float,
+    val positionY: Float,
+    val scaleX: Float,
+    val scaleY: Float,
+    val rotation: Float,
+    val alpha: Float
+)
+
+// ═══════════════════════════════════════════════════════════════════
+// PRESET LIBRARY (3 PRESET CONTOH)
+// ═══════════════════════════════════════════════════════════════════
+
+val presetLibrary = listOf(
+    UltraMotionPreset(
+        id = "zoom_punch",
+        name = "Zoom Punch",
+        duration = 1500L,
+        easingX1 = 0.16f, easingY1 = 1.0f,
+        easingX2 = 0.3f, easingY2 = 1.0f,
+        description = "Efek zoom cepat dengan punch impact",
+        keyframes = listOf(
+            Keyframe(0.5f, 0.5f, 2.5f, 2.5f, 0f, 0.8f),
+            Keyframe(0.5f, 0.5f, 0.9f, 0.9f, 0f, 1.0f),
+            Keyframe(0.5f, 0.5f, 1.05f, 1.05f, 2f, 1.0f),
+            Keyframe(0.5f, 0.5f, 1.0f, 1.0f, 0f, 1.0f)
+        )
+    ),
+    UltraMotionPreset(
+        id = "slide_ultra",
+        name = "Slide Ultra",
+        duration = 2000L,
+        easingX1 = 0.25f, easingY1 = 0.1f,
+        easingX2 = 0.25f, easingY2 = 1.0f,
+        description = "Efek slide masuk dari kanan dengan bounce",
+        keyframes = listOf(
+            Keyframe(1.5f, 0.5f, 1.0f, 1.0f, 0f, 0.0f),
+            Keyframe(0.6f, 0.5f, 1.0f, 1.0f, 0f, 1.0f),
+            Keyframe(0.45f, 0.5f, 1.0f, 1.0f, -3f, 1.0f),
+            Keyframe(0.5f, 0.5f, 1.0f, 1.0f, 0f, 1.0f)
+        )
+    ),
+    UltraMotionPreset(
+        id = "rotate_blur",
+        name = "Rotate Blur",
+        duration = 1800L,
+        easingX1 = 0.6f, easingY1 = -0.28f,
+        easingX2 = 0.735f, easingY2 = 0.045f,
+        description = "Efek rotasi dengan blur motion",
+        keyframes = listOf(
+            Keyframe(0.5f, 0.5f, 0.3f, 0.3f, -180f, 0.0f),
+            Keyframe(0.5f, 0.5f, 0.8f, 0.8f, -45f, 0.7f),
+            Keyframe(0.5f, 0.5f, 1.0f, 1.0f, 5f, 1.0f),
+            Keyframe(0.5f, 0.5f, 1.0f, 1.0f, 0f, 1.0f)
+        )
+    )
+)
+
+// ═══════════════════════════════════════════════════════════════════
+// PRESET ENGINE (Direct to CapCup, no draft)
+// ═══════════════════════════════════════════════════════════════════
+
+class PresetEngine {
+
+    // Cubic bezier solver (Newton-Raphson)
+    private fun cubicBezier(t: Float, x1: Float, y1: Float, x2: Float, y2: Float): Float {
+        var guess = t
+        repeat(8) {
+            val currentX = bezierComponent(guess, x1, x2)
+            val slope = bezierSlope(guess, x1, x2)
+            if (slope.abs() < 1e-6) return@repeat
+            guess -= (currentX - t) / slope
+        }
+        return bezierComponent(guess.coerceIn(0f, 1f), y1, y2)
+    }
+
+    private fun bezierComponent(t: Float, p1: Float, p2: Float): Float {
+        val oneMinusT = 1f - t
+        return 3f * oneMinusT * oneMinusT * t * p1 +
+               3f * oneMinusT * t * t * p2 +
+               t * t * t
+    }
+
+    private fun bezierSlope(t: Float, p1: Float, p2: Float): Float {
+        val oneMinusT = 1f - t
+        return 3f * oneMinusT * oneMinusT * p1 +
+               6f * oneMinusT * t * (p2 - p1) +
+               3f * t * t * (1f - p2)
+    }
+
+    fun interpolate(preset: UltraMotionPreset, progress: Float): List<Keyframe> {
+        val easedProgress = cubicBezier(
+            progress,
+            preset.easingX1, preset.easingY1,
+            preset.easingX2, preset.easingY2
+        ).coerceIn(0f, 1f)
+
+        val kfCount = preset.keyframes.size - 1
+        if (kfCount <= 0) return listOf(preset.keyframes.first())
+
+        val segment = easedProgress * kfCount
+        val segIndex = segment.toInt().coerceIn(0, kfCount - 1)
+        val segT = segment - segIndex
+
+        val from = preset.keyframes[segIndex]
+        val to = preset.keyframes[segIndex + 1]
+
+        return listOf(
+            Keyframe(
+                positionX = lerp(from.positionX, to.positionX, segT),
+                positionY = lerp(from.positionY, to.positionY, segT),
+                scaleX = lerp(from.scaleX, to.scaleX, segT),
+                scaleY = lerp(from.scaleY, to.scaleY, segT),
+                rotation = lerp(from.rotation, to.rotation, segT),
+                alpha = lerp(from.alpha, to.alpha, segT)
+            )
+        )
+    }
+
+    private fun lerp(a: Float, b: Float, t: Float): Float = a + (b - a) * t
+
+    // Parse from XML
+    fun applyFromXml(xml: String): UltraMotionPreset? {
+        return try {
+            val id = xml.substringAfter("id=\"").substringBefore("\"")
+            val name = xml.substringAfter("name=\"").substringBefore("\"")
+            val duration = xml.substringAfter("duration=\"").substringBefore("\"").toLongOrNull() ?: 1500L
+
+            val easingParts = xml.substringAfter("<easing>").substringBefore("</easing>")
+                .trim().split(",").map { it.trim().toFloatOrNull() ?: 0f }
+
+            val keyframes = mutableListOf<Keyframe>()
+            val kf
