@@ -1,0 +1,25 @@
+UltraMotionApp/
+│
+├── .github/
+│   └── workflows/
+│       └── build.yml
+│
+├── gradle/
+│   └── wrapper/
+│       └── gradle-wrapper.properties
+│
+├── app/
+│   ├── build.gradle.kts
+│   └── src/
+│       └── main/
+│           ├── AndroidManifest.xml
+│           ├── java/com/example/ultramotion/
+│           │   └── MainActivity.kt
+│           └── res/
+│               └── values/
+│                   ├── strings.xml
+│                   └── themes.xml
+│
+├── build.gradle.kts
+├── settings.gradle.kts
+└── gradle.properties
